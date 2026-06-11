@@ -1,7 +1,7 @@
 body {
     margin: 0;
     padding: 0;
-    height: 100vh;
+    min-height: 100vh;
     width: 100vw;
     display: flex;
     justify-content: center;
@@ -11,7 +11,6 @@ body {
         url("/static/img/poke-patron.jpg") repeat;
     background-size: contain, 120px 120px;
 }
-
 
 .gba-frame {
     position: relative;
@@ -23,7 +22,7 @@ body {
     position: absolute;
     top: 180px;   
     left: 250px;
-    width:630px;
+    width: 630px;
     height: 420px;
     object-fit: cover;
     cursor: pointer;
@@ -50,6 +49,7 @@ form {
     display: flex;
     gap: 8px;
     margin-bottom: 10px;
+    flex-wrap: wrap;
 }
 form input, form button {
     padding: 10px;
@@ -57,12 +57,17 @@ form input, form button {
     border-radius: 6px;
     border: 1px solid #333;
 }
+form input {
+    flex: 1;
+    min-width: 0;
+}
 form button {
     cursor: pointer;
     background: #4caf50;
     color: #ffffff;
     border: none;
     transition: background 0.3s ease, transform 0.2s ease;
+    white-space: nowrap;
 }
 form button:hover {
     background: #45a049;
@@ -82,6 +87,7 @@ form button:hover {
     font-family: 'Press Start 2P', monospace; 
     color: #222;
     animation: fadeIn 0.5s ease-in-out;
+    box-sizing: border-box;
 }
 
 .pokemon-info h2 {
@@ -108,12 +114,10 @@ form button:hover {
     box-shadow: 0 2px 6px rgba(0,0,0,0.2);
 }
 
-
 @keyframes fadeIn {
     from { opacity: 0; transform: scale(0.9); }
     to { opacity: 1; transform: scale(1); }
 }
-
 
 @keyframes swap {
     from { opacity: 0; transform: translateY(15px); }
@@ -122,7 +126,6 @@ form button:hover {
 .pokemon-info {
     animation: swap 0.4s ease-in-out;
 }
-
 
 .nav-arrows {
     position: absolute;
@@ -158,7 +161,6 @@ form button:hover {
     cursor: not-allowed;
 }
 
-
 #show-moves-btn {
     margin-top: 15px;
     padding: 10px 18px;
@@ -176,7 +178,6 @@ form button:hover {
     transform: scale(1.1);
     background: linear-gradient(135deg, #ff9d3c, #ff7b00);
 }
-
 
 #moves-list {
     margin-top: 15px;
@@ -226,7 +227,6 @@ form button:hover {
     cursor: default;
 }
 
-
 #moves-list::-webkit-scrollbar {
     width: 8px;
 }
@@ -240,4 +240,110 @@ form button:hover {
 }
 #moves-list::-webkit-scrollbar-thumb:hover {
     background: #21867a;
+}
+
+/* ── Responsive ── */
+
+/* Scale the fixed GBA frame down on smaller screens */
+@media (max-width: 1200px) {
+    .gba-frame {
+        transform-origin: top center;
+        transform: scale(calc(100vw / 1152));
+        margin-bottom: calc((768px * (100vw / 1152)) - 768px);
+    }
+}
+
+/* Below 768px: switch to a fluid, scrollable layout without the GBA overlay */
+@media (max-width: 768px) {
+    body {
+        align-items: flex-start;
+        background: url("/static/img/poke-patron.jpg") repeat;
+        background-size: 120px 120px;
+        padding: 16px;
+        box-sizing: border-box;
+    }
+
+    .gba-frame {
+        position: static;
+        width: 100%;
+        height: auto;
+        transform: none;
+        margin-bottom: 0;
+    }
+
+    .intro {
+        position: static;
+        width: 100%;
+        height: auto;
+        max-height: 260px;
+        border-radius: 8px;
+    }
+
+    #pokedex-content {
+        position: static;
+        width: 100%;
+        height: auto;
+        padding: 12px 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+
+    form {
+        width: 100%;
+        box-sizing: border-box;
+    }
+
+    .pokemon-info {
+        width: 100%;
+        max-width: 100%;
+        box-sizing: border-box;
+        font-size: 12px;
+    }
+
+    .pokemon-info h2 {
+        font-size: 15px;
+    }
+
+    .pokemon-info p {
+        font-size: 11px;
+    }
+
+    .extra-info {
+        flex-direction: column !important;
+        gap: 12px;
+    }
+
+    .nav-arrows {
+        position: static;
+        width: 100%;
+        transform: none;
+        margin-top: 12px;
+    }
+
+    .nav-arrows button {
+        width: 44px;
+        height: 44px;
+        font-size: 18px;
+    }
+
+    #moves-list {
+        max-height: 300px;
+    }
+}
+
+@media (max-width: 480px) {
+    .pokemon-info h2 {
+        font-size: 12px;
+    }
+
+    .pokemon-info img {
+        width: 110px;
+        height: 110px;
+    }
+
+    #show-moves-btn {
+        font-size: 10px;
+        padding: 8px 14px;
+    }
 }

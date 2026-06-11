@@ -272,6 +272,7 @@ function initializeEvents() {
         DOM.video.addEventListener("click", () => {
             if (DOM.video.muted) {
                 DOM.video.muted = false;
+                DOM.video.volume = 0.5;
                 DOM.video.play();
             }
         });
@@ -280,6 +281,7 @@ function initializeEvents() {
     window.addEventListener("load", () => {
         setTimeout(() => {
             if (DOM.music) {
+                DOM.music.volume = 0.5;
                 DOM.music.play().catch(err => console.log("Autoplay bloqueado:", err));
             }
         }, CONFIG.MUSIC_DELAY_MS);
