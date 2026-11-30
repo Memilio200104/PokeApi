@@ -16,10 +16,10 @@ Estado guardado para retomar el trabajo en otra sesión de Claude Code (Claude D
 | 1. Configuración (cookies seguras, HSTS, logging, caché, WhiteNoise con manifest, sin admin) | ✅ completa, 13 tests |
 | 2. `pokeapp/services.py` y `pokeapp/exceptions.py` (caché, reintento, validación de IDs ≤ 0) | ✅ completa, 21 tests |
 | 3. Búsqueda completa en 1 petición, movimientos en paralelo y `/health/` | ✅ completa, 26 tests. Búsqueda real: 2,3 s en frío y 0,03 s con caché |
-| 4. Favicon | 🟡 **en curso** (ver abajo) |
-| 5. Front en módulos y accesible | ⬜ pendiente |
-| 6. Assets ligeros, fuente y Docker | ⬜ pendiente |
-| 7. README | ⬜ pendiente |
+| 4. Favicon | ✅ completa, 28 tests (sin commit) |
+| 5. Front en módulos y accesible | ✅ completa (falta que el usuario lo revise en el navegador) |
+| 6. Assets ligeros, fuente y Docker | ✅ completa, 29 tests. Imagen healthy, sin .env, estáticos con hash y gzip |
+| 7. README | ✅ completa, verificada en un venv nuevo |
 | 8. Despliegue en el VPS | ⬜ pendiente (necesita la laptop del usuario: llave SSH `pokedex-vps`) |
 
 ### Task 4: en qué punto quedó
@@ -30,6 +30,20 @@ Estado guardado para retomar el trabajo en otra sesión de Claude Code (Claude D
   1. Poner en `home.html` `<link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">`, `<link rel="icon" href="{% static 'favicon.ico' %}" sizes="any">` y `<link rel="apple-touch-icon" href="{% static 'apple-touch-icon.png' %}">`.
   2. Crear la ruta `favicon.ico` en `pokedex/urls.py`, que redirige con 301 al estático. **La URL se calcula en cada petición** (subclase de `RedirectView` con `get_redirect_url` que llama a `static()`), porque con `DEBUG=False` y sin manifest, llamar a `static()` al importar las URLs rompe la carga.
   3. Correr los tests (deben dar 28 OK) y revisar los iconos visualmente.
+
+**Revisión final:** hecha por un revisor independiente. Se corrigieron con TDD:
+- C1: `remote.sh deploy` aborta si nginx no está listo.
+- I1: "--5" daba 500.
+- I2: tiempo máximo para los movimientos y `--timeout 60`.
+- I3: la caché guarda datos parseados.
+- I4: el rollback está documentado.
+- m2: se reintenta el timeout al conectar.
+
+Suite: 33 OK. Menores pendientes: m1, m3 a m7 (ver el ledger).
+
+**Siguiente:** commits (los pide el usuario) y la Task 8. **Primero nginx** (respaldo, proxy a 127.0.0.1:8002, quitar `location ^~ /static/`, `nginx -t` y reload), **después** `/desplegar`.
+
+**Nada de las tareas 4 a 7 tiene commit todavía** (el usuario no lo ha pedido). Si se retoma en otra máquina, este trabajo solo existe en la laptop.
 
 ## Decisiones tomadas (rulings)
 

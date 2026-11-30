@@ -1,63 +1,131 @@
-# Proyecto Final - Clean Code (Pokédex API)
+# Pokédex con PokeAPI (Django)
 
-Este repositorio contiene la entrega final para el curso de Clean Code de Mastermind. El proyecto es una aplicación web basada en Django que actúa como un wrapper y cliente interactivo de la PokeAPI externa, aplicando estrictamente los principios de código limpio, arquitectura de software y manejo de errores.
+Pokédex con estética Game Boy Advance que consulta la [PokeAPI](https://pokeapi.co/). Empezó como proyecto final del curso de Clean Code de Mastermind y hoy está en producción en **https://pokeapi.emilioariza.site**.
 
-## Arquitectura y Estructura del Proyecto
+## Arquitectura
 
-El proyecto sigue el patrón arquitectónico de Django, pero adaptado para priorizar la separación de responsabilidades:
+| Archivo | Responsabilidad |
+|---|---|
+| `pokeapp/services.py` | Integración con PokeAPI: peticiones HTTP con timeout, un reintento ante fallos pasajeros y caché de 24 h; normalización de la entrada y parseo de los datos. Es el único lugar que conoce la URL de PokeAPI. |
+| `pokeapp/exceptions.py` | Errores controlados de la app. Cada uno conoce su mensaje y su código HTTP. |
+| `pokeapp/views.py` | Vistas delgadas. `BasePokemonView.dispatch` convierte cualquier error en `{"error": true, "message": "..."}`. |
+| `pokeapp/urls.py`, `pokedex/urls.py` | Rutas de la app, `/health/` y `/favicon.ico`. |
+| `static/js/api.js` | Peticiones al backend y errores diferenciados (400, 404, 429, 5xx, sin conexión y respuestas inesperadas). |
+| `static/js/render.js` | HTML de resultados. Todo dato que viene del servidor se escapa. |
+| `static/js/main.js` | Estado y eventos de la interfaz. |
 
-* **`views.py` (Lógica de Negocio y Controladores):** Contiene las vistas basadas en clases (CBV) que manejan las peticiones HTTP, orquestan las llamadas a la API externa y transforman los datos brutos en las estructuras de dominio necesarias.
-* **`urls.py` (Enrutamiento):** Actúa exclusivamente como el mapa de la aplicación, conectando las rutas web y de la API interna con sus respectivas vistas.
-* **`models.py` (Base de Datos - Sin uso):** En este proyecto, el archivo `models.py` se mantiene intencionalmente vacío. 
-    * **Justificación:** La aplicación está diseñada como un intermediario (middle-tier) que consume información en tiempo real de una fuente externa (PokeAPI). Persistir estos datos en una base de datos local (SQLite/PostgreSQL) introduciría redundancia, problemas de sincronización de caché y violaría el principio de "Única Fuente de Verdad" (Single Source of Truth). Toda la persistencia es delegada al servicio externo.
+`models.py` está vacío a propósito. La app es un intermediario de una fuente externa, y persistir sus datos duplicaría la "única fuente de verdad"; para la velocidad está la caché.
 
-## Cumplimiento de Requisitos Técnicos
+### Endpoints
 
-### 1. Endpoints GET Integrados (Consumo de PokeAPI)
-Se crearon tres endpoints específicos de tipo GET para fragmentar la carga de información y respetar el principio de Responsabilidad Única (SRP) en la entrega de datos al cliente. 
+| Método y ruta | Respuesta |
+|---|---|
+| `POST /api/pokemon/search/` (campo `pokemon`) | Todo lo que muestra la Pokédex en una sola petición: datos, `stats`, `abilities` y `moves` (hasta 20 movimientos por nivel, pedidos en paralelo). |
+| `GET /api/pokemon/<nombre>/stats/` | Estadísticas base. |
+| `GET /api/pokemon/<nombre>/abilities/` | Habilidades, indicando si son ocultas. |
+| `GET /api/pokemon/<nombre>/moves/` | Movimientos aprendidos por nivel, con tipo, poder, precisión y PP. |
+| `GET /health/` | `{"status": "ok"}` para Docker y el despliegue (no llama a PokeAPI). |
 
-Estos endpoints están registrados en `urls.py` y su lógica reside en la parte inferior de `views.py` (implementando clases que heredan de `BasePokemonView`):
+### Errores
 
-1.  **Endpoint de Movimientos:** `api/pokemon/<str:pokemon_name>/moves/`
-    * Ubicación de lógica: `views.py` - Clase `PokemonMovesView`.
-    * Comportamiento: Realiza un fetch a la PokeAPI, filtra los movimientos por método de aprendizaje ("level-up") e itera sobre las URLs resultantes para extraer poder y precisión.
-2.  **Endpoint de Estadísticas Base:** `api/pokemon/<str:pokemon_name>/stats/`
-    * Ubicación de lógica: `views.py` - Clase `PokemonStatsView`.
-    * Comportamiento: Mapea la matriz de estadísticas del payload principal hacia una lista simplificada de pares clave-valor.
-3.  **Endpoint de Habilidades:** `api/pokemon/<str:pokemon_name>/abilities/`
-    * Ubicación de lógica: `views.py` - Clase `PokemonAbilitiesView`.
-    * Comportamiento: Retorna las habilidades disponibles indicando explícitamente mediante booleanos si se trata de habilidades ocultas.
+| Código | Cuándo |
+|---|---|
+| 400 | Entrada vacía, con caracteres no válidos o un ID ≤ 0. |
+| 404 | El Pokémon no existe. |
+| 429 | PokeAPI limitó las peticiones. |
+| 502 | No se pudo conectar con PokeAPI. |
+| 504 | PokeAPI tardó demasiado (timeout de 8 s, con un reintento). |
+| 500 | Error interno (queda en los logs). |
 
-### 2. Separación de Lógica de Negocio e Integración de API
-Para evitar el alto acoplamiento con la PokeAPI, se separó el código en dos capas dentro de la clase `BasePokemonView` (`views.py`):
+## Correr en local
 
-* **Capa de Integración (Fetch):** El método `_fetch_pokemon_data(self, pokemon_name)` es el único lugar de toda la aplicación que conoce la URL base de PokeAPI y cómo ejecutar la petición HTTP.
-* **Capa de Negocio (Parseo):** Métodos como `_parse_pokemon_data` y `_parse_moves` no hacen peticiones web; reciben diccionarios genéricos de Python y aplican la lógica de negocio (filtrado, ordenamiento por nivel, formateo de texto). Si en el futuro se cambia de proveedor de API, la lógica de parseo requiere modificaciones mínimas.
+Requisitos: Python 3.13.
 
-### 3. Manejo de Errores y Excepciones
-El control de flujo mediante excepciones es uno de los pilares de este proyecto. Se evitó el uso de estructuras `if/else` anidadas para el control de errores (evitando el anti-patrón Arrow Code).
+```bash
+python -m venv pokeenv
+pokeenv\Scripts\activate            # Linux/macOS: source pokeenv/bin/activate
+pip install -r requirements.txt
+```
 
-* **Excepciones Personalizadas:** En la parte superior de `views.py`, se definió una jerarquía de excepciones que heredan de una clase base `PokemonException` (e.g., `InvalidPokemonName`, `PokemonNotFound`, `ExternalAPIError`). Cada excepción conoce su propio código de estado HTTP.
-* **Intercepción Global:** En lugar de envolver cada vista en bloques `try/catch`, se sobrescribió el método `dispatch` en `BasePokemonView`. Este método actúa como un middleware interno que captura cualquier `PokemonException` lanzada en las capas inferiores y la formatea estandarizadamente en una respuesta JSON segura para el cliente.
+Crea un archivo `.env` en la raíz con:
 
-### 4. Prácticas de Clean Code Aplicadas
+```
+DEBUG=True
+```
 
-Durante el desarrollo se tomaron decisiones estrictas basadas en los lineamientos del código limpio:
+Con eso basta en local. Después:
 
-* **Nomenclatura Clara:** Se utilizaron nombres descriptivos y no abreviados (e.g., `detailed_moves` en lugar de `dm`, `normalized_name` en lugar de `nn`). Los métodos internos se prefijan con un guion bajo (`_`) respetando la convención de encapsulamiento de Python (PEP 8).
-* **Comentarios:** Se eliminaron todos los comentarios redundantes que explicaban el "qué" hace el código (ya que el código es autoexplicativo a través de sus nombres de variables y métodos). Solo se conservaron:
-    * **Docstrings:** Para definir el contrato público de las clases y métodos principales.
-    * **Comentarios de Intención:** Se agregó un comentario en el bucle `for move in moves[:20]:` para documentar explícitamente el por qué de la decisión técnica (evitar el rate-limiting y cuellos de botella por peticiones síncronas).
-* **Funciones Pequeñas (Extract Method):** Los controladores se redujeron a un máximo de 5 líneas de código delegando el trabajo sucio a métodos de ayuda semánticos dentro de la clase base.
+```bash
+python manage.py runserver          # http://127.0.0.1:8000
+```
 
-## Instalación y Ejecución
+### Variables de entorno
 
-1. Clonar el repositorio.
-2. Crear un entorno virtual: `python -m venv venv`
-3. Activar el entorno virtual.
-4. Instalar las dependencias (Django): `pip install -r requirements.txt`
-5. Ejecutar el servidor de desarrollo: `python manage.py runserver`
-6. Acceder a `http://127.0.0.1:8000/` en el navegador.
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `DEBUG` | `False` | `True` solo en desarrollo. |
+| `SECRET_KEY` | clave de desarrollo si `DEBUG=True` | **Obligatoria en producción**: sin ella, la app no arranca con `DEBUG=False`. |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | En producción: el dominio (con y sin `www`), `127.0.0.1` y `localhost` (el health check los usa). |
+| `CSRF_TRUSTED_ORIGINS` | vacío | Orígenes extra, con formato `https://dominio`. El propio dominio ya funciona detrás de nginx con HTTPS. |
+| `SECURE_HSTS_SECONDS` | `3600` sin debug | Duración de HSTS. Súbela cuando todo el dominio sea estable en HTTPS. |
+| `POKEAPI_CACHE_SECONDS` | `86400` | Tiempo que se cachean las respuestas de PokeAPI. |
+| `LOG_LEVEL` | `INFO` | Nivel de los logs de consola. |
 
----
-*Documentación generada para la entrega del proyecto final.*
+## Tests
+
+```bash
+python manage.py test               # requiere DEBUG=True en el .env o en el entorno
+```
+
+Los tests usan `unittest.mock` y nunca llaman a la PokeAPI real. Cubren:
+- búsqueda y validación de entrada;
+- los errores 400, 404, 429, 502 y 504;
+- caché y reintento;
+- movimientos en paralelo;
+- CSRF detrás de un proxy HTTPS;
+- configuración de producción, health check y favicon;
+- versionado de estáticos.
+
+## Docker
+
+```bash
+docker compose up -d --build        # escucha solo en 127.0.0.1:8002
+```
+
+- Las variables llegan desde `.env` por `env_file`. El `.env` **no** entra a la imagen (`.dockerignore`).
+- La app corre con gunicorn (3 workers) y un usuario sin privilegios. Docker comprueba `/health/` cada 30 s.
+- Los estáticos los sirve WhiteNoise: nombres con hash, gzip y caché de un año.
+
+## Despliegue (VPS)
+
+Producción corre en un VPS compartido con otros proyectos. nginx termina HTTPS y hace proxy a `127.0.0.1:8002`.
+
+1. Lleva los cambios a `main` en GitHub.
+2. Desde Claude Code, ejecuta `/desplegar`. Lo que hace:
+   - corre los tests y la prueba de humo en local;
+   - revisa el estado del VPS;
+   - despliega con `deploy/remote.sh` (`git pull` + `docker compose up -d --build` + health check en `/health/`);
+   - repite la prueba de humo en producción.
+3. A mano:
+   ```bash
+   ssh pokedex-vps 'bash -s' -- status   /opt/pokevenv/PokeApi main 8002 < deploy/remote.sh
+   ssh pokedex-vps 'bash -s' -- deploy   /opt/pokevenv/PokeApi main 8002 < deploy/remote.sh
+   ssh pokedex-vps 'bash -s' -- rollback /opt/pokevenv/PokeApi main 8002 < deploy/remote.sh
+   python deploy/smoke_test.py         # usa PROD_URL de deploy/vps.conf
+   ```
+
+`remote.sh deploy` aborta si algún `proxy_pass` de nginx no va a `127.0.0.1:8002` o si nginx sirve `/static/` sin respaldo hacia la app (`try_files $uri @pokedex_app`): la app escucha solo en localhost y sus estáticos llevan hash. Si se hace rollback a una versión anterior a ese cambio (`b127f51` o previas), hay que restaurar también el respaldo de nginx.
+
+Reglas del VPS: solo se toca el bloque de nginx de PokeApi y el `docker compose` de este proyecto. Nada de `docker * prune` ni de configuración global. Siempre respaldo antes de cambiar algo y `nginx -t` antes de recargar.
+
+## Prácticas de Clean Code aplicadas
+
+- **Separación de capas:** la integración con PokeAPI (`services.py`) no conoce las vistas, y las vistas no conocen URLs ni formatos de PokeAPI. Cambiar de proveedor solo toca el servicio.
+- **Control de flujo con excepciones:** una jerarquía de `PokemonException`, donde cada error lleva su código HTTP. `dispatch` las captura en un solo lugar, sin `if/else` anidados.
+- **Sin duplicación:** las tres vistas GET comparten `PokemonDetailView` y solo definen qué extraen.
+- **Nombres claros y funciones pequeñas.** Hay docstrings en el contrato público y comentarios solo cuando explican el *por qué* (por ejemplo, el límite de 20 movimientos o el `SECURE_PROXY_SSL_HEADER`).
+
+## Créditos
+
+- Fuente [Press Start 2P](https://fonts.google.com/specimen/Press+Start+2P), con licencia SIL Open Font License (`static/fonts/OFL.txt`).
+- Datos de [PokeAPI](https://pokeapi.co/).
