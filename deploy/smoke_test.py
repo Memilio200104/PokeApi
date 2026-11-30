@@ -77,7 +77,13 @@ class Client:
         return self.request(
             "/api/pokemon/search/",
             form={"pokemon": query},
-            headers={"X-CSRFToken": self.csrf_token(), "Referer": self.base_url + "/"},
+            # Origin como lo envía el navegador en un fetch POST: sin él, Django omite
+            # la verificación de origen y la prueba no detecta el 403 de CSRF.
+            headers={
+                "X-CSRFToken": self.csrf_token(),
+                "Referer": self.base_url + "/",
+                "Origin": self.base_url,
+            },
         )
 
 
