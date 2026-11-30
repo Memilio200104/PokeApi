@@ -28,6 +28,8 @@ Antes no se versionaban (estaban en el .gitignore), así que en el VPS probablem
 - [CONFIRMAR] Push y llevar los cambios a `<DEPLOY_BRANCH>` (merge o PR, lo que te indique).
 
 ## 4. Desplegar
+- En nginx, todo `proxy_pass` debe ir a `http://127.0.0.1:<APP_PORT>`, y si existe `location ^~ /static/` debe tener respaldo hacia la app (`try_files $uri @pokedex_app` + `location @pokedex_app`), porque la app escucha solo en 127.0.0.1 y WhiteNoise sirve los estáticos con hash. `remote.sh deploy` lo comprueba y aborta (código 4) si no. Si hay que cambiarlo:
+  - [CONFIRMAR] Respalda `/etc/nginx/sites-available/PokeApi` en `/root/backups/pokeapi-<fecha>/`, edita SOLO ese bloque, corre `nginx -t` y, solo si pasa, `systemctl reload nginx` (si falla, restaura el respaldo y no recargues). Hazlo ANTES del deploy y conserva el bloque /static/ con el respaldo: el contenedor anterior escucha en 0.0.0.0 (incluye 127.0.0.1) y no sirve estáticos, así que nginx debe seguir sirviendo los de disco; los nuevos con hash caen a la app. No hay corte. El VPS es compartido: no toques nginx.conf, conf.d ni otros sitios.
 - [CONFIRMAR] `ssh <VPS_SSH> 'bash -s' -- deploy <VPS_APP_DIR> <DEPLOY_BRANCH> <APP_PORT> < deploy/remote.sh`
 - Si aborta por cambios locales en el VPS, muéstramelos y no los descartes sin mi permiso.
 
@@ -40,5 +42,6 @@ Antes no se versionaban (estaban en el .gitignore), así que en el VPS probablem
 ## 6. Si algo falla
 - Muéstrame la evidencia (salida de las pruebas y logs) y tu diagnóstico.
 - [CONFIRMAR] Rollback: `ssh <VPS_SSH> 'bash -s' -- rollback <VPS_APP_DIR> <DEPLOY_BRANCH> <APP_PORT> < deploy/remote.sh` y vuelve a correr las pruebas.
+- Si el rollback vuelve a una versión anterior a WhiteNoise/127.0.0.1 (commit `b127f51` o previos), restaura también el respaldo de nginx (`/root/backups/pokeapi-<fecha>/PokeApi`), `nginx -t` y `systemctl reload nginx`; si no, el sitio queda sin estáticos o sin proxy.
 
 Al terminar, resume: commit desplegado, resultado de las pruebas antes/después y cualquier pendiente.

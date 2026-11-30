@@ -1,31 +1,29 @@
-# Usamos la versión de Python que tienes en local, en su variante 'slim' para que la imagen sea ligera.
+# Imagen ligera con la misma versión de Python que en local
 FROM python:3.13-slim
 
-# Evita que Python escriba archivos .pyc en el disco (ahorra espacio y mejora rendimiento)
-ENV PYTHONDONTWRITEBYTECODE=1
+# Sin archivos .pyc y con logs en tiempo real en Docker
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
 
-# Evita que Python haga buffer en la salida estándar, permitiendo ver los logs en tiempo real en Docker
-ENV PYTHONUNBUFFERED=1
-
-# Establecemos el directorio de trabajo dentro del contenedor
 WORKDIR /app
 
-# Copiamos el archivo de requerimientos primero para aprovechar la caché de Docker
-COPY requirements.txt /app/
-
-# Instalamos las dependencias (gunicorn incluido en requirements.txt) sin guardar la caché de pip
+# Dependencias primero para aprovechar la caché de capas
+COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copiamos el resto del código del proyecto al contenedor
-COPY . /app/
+# Código (el .env queda fuera por .dockerignore; llega con env_file)
+COPY . .
 
-# Exponemos el puerto 8000 internamente
-EXPOSE 8002
-
-# Ejecuta collectstatic para reunir los archivos antes de arrancar
-# SECRET_KEY ficticia: collectstatic no la usa y así el build no depende del .env
+# SECRET_KEY ficticia: collectstatic no la usa y así el build no depende de secretos
 RUN SECRET_KEY=solo-para-collectstatic python manage.py collectstatic --noinput
 
-# Comando para levantar la aplicación con Gunicorn
-# IMPORTANTE: Cambia "nombre_de_tu_proyecto" por la carpeta donde está tu archivo wsgi.py
-CMD ["gunicorn", "pokedex.wsgi:application", "--bind", "0.0.0.0:8002", "--workers", "3"]
+# Usuario sin privilegios para ejecutar la aplicación
+RUN useradd --create-home --uid 1000 app
+USER app
+
+EXPOSE 8002
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8002/health/', timeout=4).status == 200 else 1)"
+
+CMD ["gunicorn", "pokedex.wsgi:application", "--bind", "0.0.0.0:8002", "--workers", "3", "--timeout", "60", "--access-logfile", "-"]

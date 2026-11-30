@@ -1,0 +1,22 @@
+# Secretos y entornos locales: las variables llegan por env_file en docker-compose.yml
+.env
+.env.*
+pokeenv/
+.venv/
+venv/
+
+# Datos, artefactos y herramientas que no necesita la imagen
+.git/
+.gitignore
+.gitattributes
+db.sqlite3
+**/__pycache__/
+**/*.pyc
+staticfiles/
+docs/
+deploy/
+.claude/
+.superpowers/
+claude-setup/
+README.md
+CLAUDE.md

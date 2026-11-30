@@ -100,6 +100,12 @@ def check_home(client):
     return resp
 
 
+def check_health(client):
+    resp = expect(client.request("/health/"), 200)
+    assert resp.json() == {"status": "ok"}, f"cuerpo inesperado: {resp.snippet()}"
+    return resp
+
+
 def check_static(path):
     def run(client):
         return expect(client.request(path), 200)
@@ -114,6 +120,8 @@ def check_search(query, expected_name, expected_number=None):
         if expected_number:
             assert data.get("number") == expected_number, f"number={data.get('number')!r}"
         assert data.get("sprite"), "sin sprite"
+        for key in ("stats", "abilities", "moves"):
+            assert isinstance(data.get(key), list), f"la búsqueda no trae {key}"
         return resp
     return run
 
@@ -137,6 +145,7 @@ def check_endpoint(path, key, min_items):
 
 
 CHECKS = [
+    ("Health check", check_health),
     ("Página principal + cookie CSRF", check_home),
     ("Estático main.js", check_static("/static/js/main.js")),
     ("Estático main.css", check_static("/static/css/main.css")),

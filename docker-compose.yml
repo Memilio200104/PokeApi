@@ -3,5 +3,8 @@ services:
     build: .
     container_name: pokedex_django
     restart: unless-stopped
+    # Variables de entorno (DEBUG, SECRET_KEY, ALLOWED_HOSTS, ...) sin meter el .env en la imagen
+    env_file: .env
+    # Solo accesible desde el propio servidor: el tráfico público entra por nginx
     ports:
-      - "8002:8002"
+      - "127.0.0.1:8002:8002"

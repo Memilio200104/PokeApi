@@ -12,6 +12,8 @@ APP_DIR="${2:?Falta la ruta del proyecto en el VPS}"
 BRANCH="${3:-main}"
 PORT="${4:-8002}"
 LAST_COMMIT_FILE=".git/last_deploy_commit"
+# Bloque de nginx de ESTE proyecto (el VPS es compartido: nunca se lee ni toca otro).
+NGINX_SITE="${NGINX_SITE:-/etc/nginx/sites-available/PokeApi}"
 
 cd "$APP_DIR"
 
@@ -19,10 +21,28 @@ compose() {
   if docker compose version >/dev/null 2>&1; then docker compose "$@"; else docker-compose "$@"; fi
 }
 
+# Solo lectura. La app escucha solo en 127.0.0.1 y sirve sus estáticos con hash (WhiteNoise):
+# - todo proxy_pass del bloque debe ir a 127.0.0.1 (si no: 502, sitio caído);
+# - si nginx aún sirve /static/ desde disco, debe tener respaldo hacia la app
+#   (try_files $uri @pokedex_app); si no, los estáticos con hash darían 404.
+nginx_ready() {
+  if ! grep -Eq "proxy_pass[[:space:]]+http://127\.0\.0\.1:${PORT}" "$NGINX_SITE" \
+     || grep -oE "proxy_pass[[:space:]]+[^;]+" "$NGINX_SITE" | grep -vq "http://127\.0\.0\.1:${PORT}"; then
+    echo "ABORTADO: en nginx ($NGINX_SITE) todo proxy_pass debe ir a http://127.0.0.1:${PORT}. Cámbialo (con respaldo y nginx -t) antes de desplegar."
+    return 1
+  fi
+  if grep -Eq "location[[:space:]]+\^~[[:space:]]+/static/" "$NGINX_SITE" \
+     && ! grep -Eq 'try_files[[:space:]]+[$]uri[[:space:]]+@pokedex_app' "$NGINX_SITE"; then
+    echo "ABORTADO: nginx ($NGINX_SITE) sirve /static/ sin respaldo hacia la app; usa 'try_files \$uri @pokedex_app' o quita ese bloque."
+    return 1
+  fi
+  echo "nginx listo: proxy a 127.0.0.1:${PORT} y estáticos versionados servidos por la app"
+}
+
 health() {
   local code=""
   for i in $(seq 1 40); do
-    code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/" || true)
+    code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/health/" || true)
     if [ "$code" = "200" ]; then echo "HEALTH OK: HTTP 200 en ${i}s"; return 0; fi
     sleep 1
   done
@@ -33,7 +53,6 @@ health() {
 
 rebuild() {
   compose up -d --build
-  docker image prune -f >/dev/null 2>&1 || true
   health
 }
 
@@ -51,6 +70,7 @@ case "$ACTION" in
     health || true
     ;;
   deploy)
+    nginx_ready || exit 4
     if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
       echo "ABORTADO: hay archivos versionados modificados en el VPS:"; git status --short
       exit 2
