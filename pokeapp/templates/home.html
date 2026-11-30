@@ -6,6 +6,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pokedex con pokeAPI</title>
+    <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
+    <link rel="icon" href="{% static 'favicon.ico' %}" sizes="any">
+    <link rel="apple-touch-icon" href="{% static 'apple-touch-icon.png' %}">
     <link rel="stylesheet" href="{% static 'css/main.css' %}">
 </head>
 <body>
@@ -14,11 +17,13 @@
             <source src="{% static 'video/intro.mp4' %}" type="video/mp4">
             Tu navegador no soporta video HTML5.
         </video>
+        <button id="skip-intro" type="button" class="skip-intro">Saltar intro</button>
 
         <div id="pokedex-content" class="hidden">
             <form id="pokemon-form">
                 {% csrf_token %}
-                <input type="text" name="pokemon" id="pokemon-input" placeholder="Escribe un Pokémon o ID">
+                <label for="pokemon-input" class="visually-hidden">Nombre o número del Pokémon</label>
+                <input type="text" name="pokemon" id="pokemon-input" placeholder="Escribe un Pokémon o ID" autocomplete="off" required>
                 <button type="submit">Buscar</button>
             </form>
 
@@ -26,14 +31,14 @@
                 <button id="prev-btn" type="button" aria-label="Anterior">◀</button>
                 <button id="next-btn" type="button" aria-label="Siguiente">▶</button>
             </div>
-            <div id="pokemon-result"></div>
+            <div id="pokemon-result" aria-live="polite"></div>
         </div>
     </div>
 
-    <audio id="bg-music" loop>
+    <audio id="bg-music" loop preload="none">
         <source src="{% static 'audio/song.mp3' %}" type="audio/mpeg">
     </audio>
 
-    <script src="{% static 'js/main.js' %}"></script>
+    <script type="module" src="{% static 'js/main.js' %}"></script>
 </body>
 </html>

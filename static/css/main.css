@@ -1,3 +1,10 @@
+/* Press Start 2P (SIL Open Font License, ver fonts/OFL.txt), autoalojada. */
+@font-face {
+    font-family: 'Press Start 2P';
+    src: url("../fonts/PressStart2P-Regular.ttf") format("truetype");
+    font-display: swap;
+}
+
 body {
     margin: 0;
     padding: 0;
@@ -7,8 +14,8 @@ body {
     justify-content: center;
     align-items: center;
     background: 
-        url("/static/img/gbp-bg.png") no-repeat center center fixed,
-        url("/static/img/poke-patron.jpg") repeat;
+        url("../img/gbp-bg.webp") no-repeat center center fixed,
+        url("../img/poke-patron.jpg") repeat;
     background-size: contain, 120px 120px;
 }
 
@@ -35,14 +42,27 @@ body {
     left: 128px;
     width: 896px;
     height: 512px;
+    display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     z-index: 1;
 }
 
+/* Utilidad: debe ganar a los selectores por id (p. ej. #pokedex-content). */
 .hidden {
-    display: none;
+    display: none !important;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
 }
 
 form {
@@ -60,6 +80,19 @@ form input, form button {
 form input {
     flex: 1;
     min-width: 0;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+form input:focus {
+    transform: scale(1.02);
+    box-shadow: 0 0 10px rgba(42, 157, 143, 0.5);
+}
+button:focus-visible, input:focus-visible {
+    outline: 3px solid #ffd23f;
+    outline-offset: 2px;
+}
+form button:disabled {
+    opacity: 0.6;
+    cursor: wait;
 }
 form button {
     cursor: pointer;
@@ -242,6 +275,119 @@ form button:hover {
     background: #21867a;
 }
 
+.skip-intro {
+    position: absolute;
+    right: 280px;
+    bottom: 180px;
+    z-index: 3;
+    padding: 8px 14px;
+    border: 2px solid #fff;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    font-size: 14px;
+    cursor: pointer;
+}
+.skip-intro:hover {
+    background: rgba(0, 0, 0, 0.85);
+}
+
+.pokemon-info .error {
+    color: #e63946;
+}
+.pokemon-info .loading {
+    animation: blink 1s steps(2) infinite;
+}
+@keyframes blink {
+    50% { opacity: 0.4; }
+}
+
+.extra-info {
+    display: flex;
+    justify-content: space-around;
+    text-align: left;
+    margin-top: 15px;
+}
+.moves-container {
+    margin-top: 15px;
+}
+
+#moves-list h3 {
+    margin-bottom: 15px;
+}
+.moves-scroll {
+    background-color: #f0f0f0;
+    border: inset 4px #a0a0a0;
+    padding: 12px;
+    border-radius: 5px;
+}
+#moves-list .moves-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 12px;
+    margin: 0;
+}
+#moves-list .move-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 10px;
+    background: #fff;
+    border: 2px solid #444;
+    border-radius: 8px;
+    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.2);
+    font-family: inherit;
+    color: #111;
+}
+#moves-list .move-card:hover {
+    background: #fff;
+    color: #111;
+    transform: translateY(-2px);
+}
+.move-card__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 2px solid #eee;
+    padding-bottom: 4px;
+}
+.move-card__name {
+    text-transform: capitalize;
+    font-size: 0.95em;
+}
+.move-card__level {
+    background: #e63946;
+    color: #fff;
+    padding: 2px 6px;
+    border-radius: 12px;
+    font-size: 0.75em;
+    font-weight: bold;
+}
+.move-card__row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.85em;
+    color: #555;
+    font-weight: bold;
+}
+.move-card__type {
+    text-transform: capitalize;
+}
+.move-card__row--stats {
+    background: #f8f9fa;
+    padding: 4px;
+    border-radius: 4px;
+    font-weight: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
 /* ── Responsive ── */
 
 /* Scale the fixed GBA frame down on smaller screens */
@@ -257,7 +403,7 @@ form button:hover {
 @media (max-width: 768px) {
     body {
         align-items: flex-start;
-        background: url("/static/img/poke-patron.jpg") repeat;
+        background: url("../img/poke-patron.jpg") repeat;
         background-size: 120px 120px;
         padding: 16px;
         box-sizing: border-box;
@@ -310,8 +456,14 @@ form button:hover {
     }
 
     .extra-info {
-        flex-direction: column !important;
+        flex-direction: column;
         gap: 12px;
+    }
+
+    .skip-intro {
+        position: static;
+        display: block;
+        margin: 8px auto 0;
     }
 
     .nav-arrows {

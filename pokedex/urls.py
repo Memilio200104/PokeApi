@@ -14,8 +14,25 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
-from django.urls import path, include
+from django.templatetags.static import static
+from django.urls import include, path
+from django.views.generic import RedirectView
+
+
+class FaviconRedirectView(RedirectView):
+    """/favicon.ico (lo piden navegadores y bots) -> estático versionado.
+
+    La URL se calcula en cada petición: con DEBUG=False, static() necesita el
+    manifest de collectstatic y no debe evaluarse al importar las URLs.
+    """
+
+    permanent = True
+
+    def get_redirect_url(self, *args, **kwargs):
+        return static('favicon.ico')
+
 
 urlpatterns = [
+    path('favicon.ico', FaviconRedirectView.as_view()),
     path('', include('pokeapp.urls')),
 ]
