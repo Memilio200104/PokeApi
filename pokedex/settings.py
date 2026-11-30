@@ -12,30 +12,32 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 
 from pathlib import Path
 import os
-import environ
 
-# Inicializar environ
-env = environ.Env()
-environ.Env.read_env()
+import environ
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-environ.Env.read_env(os.path.join(BASE_DIR, '.env'))
+# Configuración por entorno: las variables del sistema tienen prioridad sobre el .env.
+env = environ.Env(DEBUG=(bool, False))
+environ.Env.read_env(BASE_DIR / '.env')
 
+DEBUG = env('DEBUG')
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/4.2/howto/deployment/checklist/
+# En desarrollo se permite una clave de ejemplo; en producción es obligatoria.
+SECRET_KEY = env('SECRET_KEY', default='django-insecure-solo-para-desarrollo' if DEBUG else None)
+if not SECRET_KEY:
+    raise environ.ImproperlyConfigured('Define SECRET_KEY en el entorno cuando DEBUG=False.')
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-=kz_xd6_tt=)3$vygj*acmht361y@i*^c-^c=2_1n-btjhk4ld'
+ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['localhost', '127.0.0.1'])
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Orígenes extra permitidos para POST (formato: https://dominio). El propio dominio
+# ya es válido gracias a SECURE_PROXY_SSL_HEADER.
+CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[])
 
-ALLOWED_HOSTS = []
-
-CSRF_TRUSTED_ORIGINS = tuple(env.list('CSRF_TRUSTED_ORIGINS', default=['*']))
+# nginx termina HTTPS y avisa con X-Forwarded-Proto; sin esto Django cree que la
+# petición es http y rechaza el Origin https:// con 403 (CSRF).
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 
 # Application definition
@@ -129,7 +131,6 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATIC_ROOT = os.path.join(os.path.dirname(BASE_DIR), 'static')
-
 STATICFILES_DIRS = [
     os.path.join(BASE_DIR, 'static')
 ]
