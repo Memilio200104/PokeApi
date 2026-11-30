@@ -1,22 +1,28 @@
 class PokemonError extends Error {
-    constructor(message, statusCode) {
+    constructor(message, statusCode = null) {
         super(message);
         this.name = this.constructor.name;
         this.statusCode = statusCode;
     }
 }
 
-class ValidationError extends PokemonError {
-    constructor(message) { super(message, 400); }
-}
+class ValidationError extends PokemonError {}       // 400: entrada inválida
+class NotFoundError extends PokemonError {}         // 404: no existe
+class RateLimitError extends PokemonError {}        // 429: límite de peticiones
+class UpstreamError extends PokemonError {}         // 502/503/504: PokeAPI no responde
+class ServerError extends PokemonError {}           // 500: fallo interno
+class UnexpectedResponseError extends PokemonError {} // 403 CSRF, HTML, etc.
+class NetworkError extends PokemonError {}          // sin conexión con nuestro servidor
 
-class NotFoundError extends PokemonError {
-    constructor(message) { super(message, 404); }
-}
-
-class ServerError extends PokemonError {
-    constructor(message) { super(message, 500); }
-}
+const ERROR_BY_STATUS = {
+    400: ValidationError,
+    404: NotFoundError,
+    429: RateLimitError,
+    500: ServerError,
+    502: UpstreamError,
+    503: UpstreamError,
+    504: UpstreamError,
+};
 
 const CONFIG = {
     MUSIC_DELAY_MS: 4000,
@@ -47,22 +53,32 @@ const STATE = {
 };
 
 /**
- * Procesa la respuesta de la API y lanza excepciones específicas según el código HTTP.
+ * Devuelve el JSON de la respuesta, o null si el servidor no respondió JSON
+ * (p. ej. una página HTML de error 403 o 400 de Django/nginx).
+ */
+async function readJsonBody(response) {
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) return null;
+    try {
+        return await response.json();
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Valida la respuesta y lanza un error específico según el código HTTP.
  * @param {Response} response - El objeto de respuesta nativo de Fetch.
  * @returns {Promise<Object>} El payload JSON parseado.
  */
 async function handleApiResponse(response) {
-    const data = await response.json();
-    
-    if (!response.ok) {
-        const errorMsg = data.message || "Error desconocido de red.";
-        switch (response.status) {
-            case 400: throw new ValidationError(errorMsg);
-            case 404: throw new NotFoundError(errorMsg);
-            default: throw new ServerError(errorMsg);
-        }
-    }
-    return data;
+    const data = await readJsonBody(response);
+
+    if (response.ok && data) return data;
+
+    const ErrorClass = (data && ERROR_BY_STATUS[response.status]) || UnexpectedResponseError;
+    const message = (data && data.message) || `Respuesta inesperada del servidor (HTTP ${response.status}).`;
+    throw new ErrorClass(message, response.status);
 }
 
 /**
@@ -71,7 +87,12 @@ async function handleApiResponse(response) {
  * @param {Object} [options={}] - Configuraciones de Fetch (method, headers, body).
  */
 async function fetchWithValidation(url, options = {}) {
-    const response = await fetch(url, options);
+    let response;
+    try {
+        response = await fetch(url, options);
+    } catch {
+        throw new NetworkError("No hay conexión con el servidor. Revisa tu internet.");
+    }
     return handleApiResponse(response);
 }
 
@@ -122,16 +143,21 @@ async function fetchPokemon(query) {
     }
 }
 
+const ERROR_PREFIX = new Map([
+    [ValidationError, "Atención"],
+    [NotFoundError, "Sin resultados"],
+    [RateLimitError, "Límite alcanzado"],
+    [UpstreamError, "PokeAPI no disponible"],
+    [ServerError, "Error del servidor"],
+    [UnexpectedResponseError, "Error inesperado"],
+    [NetworkError, "Sin conexión"],
+]);
+
 function handlePokemonError(error) {
-    console.error(`[${error.name}]`, error.message);
-    
-    if (error instanceof ValidationError) {
-        renderError(`Atención: ${error.message}`);
-    } else if (error instanceof NotFoundError) {
-        renderError(`Sin resultados: ${error.message}`);
-    } else {
-        renderError("Ocurrió un problema de comunicación con el servidor.");
-    }
+    console.error(`[${error.name}]`, error.statusCode ?? "", error.message);
+
+    const prefix = ERROR_PREFIX.get(error.constructor);
+    renderError(prefix ? `${prefix}: ${error.message}` : "Ocurrió un error inesperado en la Pokédex.");
 }
 
 /**
@@ -242,7 +268,9 @@ function generateMovesGridHtml(moves) {
 }
 
 function renderError(msg) {
-    DOM.resultDiv.innerHTML = `<div class="pokemon-info"><p class="error">${msg}</p></div>`;
+    // textContent evita inyectar HTML si el mensaje viene del servidor.
+    DOM.resultDiv.innerHTML = '<div class="pokemon-info"><p class="error" role="alert"></p></div>';
+    DOM.resultDiv.querySelector(".error").textContent = msg;
     DOM.navArrows.classList.add("hidden");
 }
 
