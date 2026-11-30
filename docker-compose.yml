@@ -1,0 +1,7 @@
+services:
+  pokedex-api:
+    build: .
+    container_name: pokedex_django
+    restart: unless-stopped
+    ports:
+      - "8002:8002"
