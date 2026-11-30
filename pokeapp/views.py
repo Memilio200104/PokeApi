@@ -1,5 +1,7 @@
 import json
 import logging
+import re
+import socket
 import urllib.request
 import urllib.error
 from django.shortcuts import render
@@ -7,6 +9,12 @@ from django.http import JsonResponse
 from django.views import View
 
 logger = logging.getLogger(__name__)
+
+POKEAPI_BASE_URL = 'https://pokeapi.co/api/v2'
+POKEAPI_TIMEOUT_SECONDS = 8
+REQUEST_HEADERS = {'User-Agent': 'pokedexdj/1.0'}
+# Nombres de PokeAPI: minúsculas, dígitos y guiones (p. ej. "mr-mime", "25").
+VALID_NAME = re.compile(r'^[a-z0-9-]+$')
 
 class PokemonException(Exception):
     """Clase base para errores controlados de la API de Pokémon."""
@@ -24,7 +32,15 @@ class PokemonNotFound(PokemonException):
 
 class ExternalAPIError(PokemonException):
     def __init__(self):
-        super().__init__("Error de comunicación con el servidor externo.", 502)
+        super().__init__("No se pudo conectar con PokeAPI. Inténtalo más tarde.", 502)
+
+class ExternalAPITimeout(PokemonException):
+    def __init__(self):
+        super().__init__("PokeAPI tardó demasiado en responder. Inténtalo de nuevo.", 504)
+
+class RateLimitExceeded(PokemonException):
+    def __init__(self):
+        super().__init__("Demasiadas consultas a PokeAPI. Espera un momento y reintenta.", 429)
 
 
 class BasePokemonView(View):
@@ -41,26 +57,35 @@ class BasePokemonView(View):
             return self._error_response("Error interno del servidor", 500)
 
     def _normalize_name(self, name):
-        if not name:
+        """Convierte la entrada del usuario al formato de PokeAPI o lanza InvalidPokemonName."""
+        normalized = '-'.join(str(name or '').lower().split())
+        if not VALID_NAME.match(normalized):
             raise InvalidPokemonName()
-        return str(name).strip().lower().replace(' ', '%20')
+        return normalized
 
-    def _fetch_pokemon_data(self, pokemon_name):
-        normalized_name = self._normalize_name(pokemon_name)
-        url = f'https://pokeapi.co/api/v2/pokemon/{normalized_name}'
-        
+    def _get_json(self, url):
+        """GET a PokeAPI con timeout, traduciendo cada fallo a un error de la aplicación."""
+        request = urllib.request.Request(url, headers=REQUEST_HEADERS)
         try:
-            req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
-            raw = urllib.request.urlopen(req).read()
-            return json.loads(raw)
+            with urllib.request.urlopen(request, timeout=POKEAPI_TIMEOUT_SECONDS) as response:
+                return json.loads(response.read())
         except urllib.error.HTTPError as err:
             if err.code == 404:
                 raise PokemonNotFound()
-            logger.error(f"HTTPError PokeAPI: {err.code}")
+            if err.code == 429:
+                raise RateLimitExceeded()
+            logger.error("PokeAPI respondió HTTP %s para %s", err.code, url)
             raise ExternalAPIError()
-        except Exception as err:
-            logger.error(f"Error inesperado PokeAPI: {err}")
+        except (socket.timeout, TimeoutError):
+            logger.error("Timeout consultando PokeAPI: %s", url)
+            raise ExternalAPITimeout()
+        except (urllib.error.URLError, ValueError) as err:
+            logger.error("Fallo consultando PokeAPI (%s): %s", url, err)
             raise ExternalAPIError()
+
+    def _fetch_pokemon_data(self, pokemon_name):
+        normalized_name = self._normalize_name(pokemon_name)
+        return self._get_json(f'{POKEAPI_BASE_URL}/pokemon/{normalized_name}')
 
     def _parse_pokemon_data(self, api_response):
         """Extrae los atributos principales del payload completo del Pokémon."""
@@ -96,10 +121,8 @@ class BasePokemonView(View):
         # las peticiones HTTP secuenciales y prevenir el bloqueo por rate-limit de la PokeAPI.
         for move in moves[:20]:
             try:
-                req = urllib.request.Request(move["url"], headers={'User-Agent': 'Mozilla/5.0'})
-                raw = urllib.request.urlopen(req).read()
-                move_details = json.loads(raw)
-                
+                move_details = self._get_json(move["url"])
+
                 detailed_moves.append({
                     "name": move["name"],
                     "level": move["level"],
@@ -108,8 +131,8 @@ class BasePokemonView(View):
                     "accuracy": move_details.get("accuracy") or "--",
                     "pp": move_details.get("pp") or "--"
                 })
-            except Exception as e:
-                logger.warning(f"No se pudo obtener detalle del movimiento {move['name']}: {e}")
+            except PokemonException as e:
+                logger.warning("No se pudo obtener detalle del movimiento %s: %s", move['name'], e)
                 
         return detailed_moves
 
