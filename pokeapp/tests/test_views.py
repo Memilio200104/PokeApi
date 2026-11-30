@@ -1,4 +1,3 @@
-import json
 import socket
 import urllib.error
 from unittest import mock
@@ -6,34 +5,10 @@ from unittest import mock
 from django.test import Client, SimpleTestCase, override_settings
 from django.urls import reverse
 
-URLOPEN = "pokeapp.views.urllib.request.urlopen"
-
-PIKACHU = {
-    "id": 25,
-    "name": "pikachu",
-    "types": [{"type": {"name": "electric"}}],
-    "height": 4,
-    "weight": 60,
-    "sprites": {"front_default": "https://example.com/25.png"},
-    "stats": [{"stat": {"name": "hp"}, "base_stat": 35}],
-    "abilities": [{"ability": {"name": "static"}, "is_hidden": False}],
-    "moves": [],
-}
+from .helpers import PIKACHU, URLOPEN, PokeTestCase, fake_response, http_error
 
 
-def fake_response(payload):
-    """Simula la respuesta de urlopen (también como context manager)."""
-    response = mock.MagicMock()
-    response.read.return_value = json.dumps(payload).encode()
-    response.__enter__.return_value = response
-    return response
-
-
-def http_error(code):
-    return urllib.error.HTTPError("https://pokeapi.co", code, "error", {}, None)
-
-
-class PokemonSearchTests(SimpleTestCase):
+class PokemonSearchTests(PokeTestCase):
     def search(self, query):
         return self.client.post(reverse("pokemon_search"), {"pokemon": query})
 
@@ -107,7 +82,7 @@ class PokemonSearchTests(SimpleTestCase):
 
 
 @override_settings(ALLOWED_HOSTS=["pokeapi.emilioariza.site"])
-class CsrfBehindProxyTests(SimpleTestCase):
+class CsrfBehindProxyTests(PokeTestCase):
     """Reproduce producción: nginx termina HTTPS y reenvía X-Forwarded-Proto."""
 
     PROXY_HEADERS = {
@@ -131,3 +106,71 @@ class CsrfBehindProxyTests(SimpleTestCase):
         )
 
         self.assertEqual(response.status_code, 200)
+
+
+class ProductionSettingsTests(SimpleTestCase):
+    """Carga settings.py como en producción (DEBUG=False) sin tocar la configuración activa."""
+
+    def load_settings(self, **env):
+        import importlib
+        import os
+        import pokedex.settings as settings_module
+        with mock.patch.dict(os.environ, {"DEBUG": "False", "SECRET_KEY": "x", **env}):
+            return importlib.reload(settings_module)
+
+    def tearDown(self):
+        import importlib
+        import pokedex.settings as settings_module
+        importlib.reload(settings_module)
+
+    def test_cookies_seguras_y_hsts_sin_debug(self):
+        prod = self.load_settings()
+        self.assertIs(prod.CSRF_COOKIE_SECURE, True)
+        self.assertIs(prod.SESSION_COOKIE_SECURE, True)
+        self.assertEqual(prod.SECURE_HSTS_SECONDS, 3600)
+
+
+class AdminRemovedTests(PokeTestCase):
+    def test_admin_no_existe(self):
+        self.assertEqual(self.client.get("/admin/").status_code, 404)
+
+
+class FullSearchAndDetailTests(PokeTestCase):
+    @mock.patch(URLOPEN)
+    def test_busqueda_devuelve_stats_habilidades_y_movimientos(self, urlopen):
+        urlopen.return_value = fake_response(PIKACHU)
+        data = self.client.post(reverse("pokemon_search"), {"pokemon": "pikachu"}).json()
+        self.assertEqual(data["stats"], [{"name": "hp", "base_stat": 35}])
+        self.assertEqual(data["abilities"], [{"name": "static", "is_hidden": False}])
+        self.assertEqual(data["moves"], [])
+        self.assertEqual(data["name"], "Pikachu")
+
+    @mock.patch(URLOPEN)
+    def test_get_stats_abilities_moves_siguen_funcionando(self, urlopen):
+        urlopen.return_value = fake_response(PIKACHU)
+        for name, key in (("pokemon_stats", "stats"), ("pokemon_abilities", "abilities"), ("pokemon_moves", "moves")):
+            with self.subTest(endpoint=name):
+                response = self.client.get(reverse(name, args=["pikachu"]))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(set(response.json()), {"name", "number", key})
+
+
+class HealthTests(PokeTestCase):
+    @mock.patch(URLOPEN)
+    def test_health_responde_ok_sin_pokeapi(self, urlopen):
+        response = self.client.get("/health/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
+        urlopen.assert_not_called()
+
+
+class FaviconTests(PokeTestCase):
+    def test_favicon_ico_redirige_al_estatico(self):
+        response = self.client.get("/favicon.ico")
+        self.assertEqual(response.status_code, 301)
+        self.assertTrue(response["Location"].endswith("favicon.ico"))
+
+    def test_home_enlaza_favicon(self):
+        html = self.client.get(reverse("home")).content.decode()
+        self.assertIn('rel="icon"', html)
+        self.assertIn("apple-touch-icon", html)
