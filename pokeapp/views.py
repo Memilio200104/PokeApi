@@ -48,38 +48,32 @@ class PokemonSearchView(BasePokemonView):
 
 
 class PokemonDetailView(BasePokemonView):
-    """GET común: {"name", "number", <key>: <extract(raw)>}."""
+    """GET común: {"name", "number", <key>: <extract(pokemon)>}."""
 
     key = None
 
-    def extract(self, raw):
-        raise NotImplementedError
+    def extract(self, pokemon):
+        return pokemon[self.key]
 
     def get(self, request, pokemon_name):
-        raw = services.fetch_pokemon(pokemon_name)
+        pokemon = services.get_pokemon(pokemon_name)
         return JsonResponse({
-            "name": raw['name'].capitalize(),
-            "number": str(raw['id']),
-            self.key: self.extract(raw),
+            "name": pokemon["name"],
+            "number": pokemon["number"],
+            self.key: self.extract(pokemon),
         })
 
 
 class PokemonMovesView(PokemonDetailView):
     key = "moves"
 
-    def extract(self, raw):
-        return services.fetch_move_details(services.level_up_moves(raw))
+    def extract(self, pokemon):
+        return services.fetch_move_details(pokemon["level_up_moves"])
 
 
 class PokemonStatsView(PokemonDetailView):
     key = "stats"
 
-    def extract(self, raw):
-        return services.parse_stats(raw)
-
 
 class PokemonAbilitiesView(PokemonDetailView):
     key = "abilities"
-
-    def extract(self, raw):
-        return services.parse_abilities(raw)

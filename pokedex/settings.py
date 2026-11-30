@@ -141,12 +141,16 @@ STATICFILES_DIRS = [BASE_DIR / 'static']
 # WhiteNoise sirve los estáticos con nombre versionado (hash), comprimidos y con caché larga.
 STORAGES = {
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
-    'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage'},
+    'staticfiles': {'BACKEND': 'pokedex.storage.StaticFilesStorage'},
 }
 
 # Caché en memoria por proceso: las respuestas de PokeAPI casi nunca cambian.
 CACHES = {
-    'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'},
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        # Entradas pequeñas (datos ya parseados): 2000 ≈ unos pocos MB por worker.
+        'OPTIONS': {'MAX_ENTRIES': 2000},
+    },
 }
 POKEAPI_CACHE_SECONDS = env.int('POKEAPI_CACHE_SECONDS', default=60 * 60 * 24)
 

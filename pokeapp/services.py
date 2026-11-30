@@ -7,7 +7,7 @@ import socket
 import time
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from django.conf import settings
 from django.core.cache import cache
@@ -27,8 +27,9 @@ POKEAPI_BASE_URL = 'https://pokeapi.co/api/v2'
 TIMEOUT_SECONDS = 8
 RETRY_DELAY_SECONDS = 0.5
 REQUEST_HEADERS = {'User-Agent': 'pokedexdj/1.0'}
-# Nombres de PokeAPI: minúsculas, dígitos y guiones (p. ej. "mr-mime", "25").
-VALID_NAME = re.compile(r'^[a-z0-9-]+$')
+# Nombres de PokeAPI: palabras en minúsculas/dígitos unidas por un guion ("mr-mime", "ho-oh", "25").
+VALID_NAME = re.compile(r'^[a-z0-9]+(-[a-z0-9]+)*$')
+NUMERIC_ID = re.compile(r'^-?[0-9]+$')
 
 
 class _Retryable(Exception):
@@ -42,8 +43,9 @@ class _Retryable(Exception):
 def normalize_name(query):
     """Convierte la entrada del usuario al formato de PokeAPI o lanza InvalidPokemonName."""
     normalized = '-'.join(str(query or '').lower().split())
-    is_non_positive_id = normalized.lstrip('-').isdigit() and int(normalized) <= 0
-    if not VALID_NAME.match(normalized) or is_non_positive_id:
+    if not VALID_NAME.match(normalized):
+        raise InvalidPokemonName()
+    if NUMERIC_ID.match(normalized) and int(normalized) <= 0:
         raise InvalidPokemonName()
     return normalized
 
@@ -66,33 +68,41 @@ def _request_json(url):
     except (socket.timeout, TimeoutError):
         logger.error("Timeout consultando PokeAPI: %s", url)
         raise _Retryable(ExternalAPITimeout())
-    except (urllib.error.URLError, ValueError) as err:
+    except urllib.error.URLError as err:
+        # urllib envuelve el timeout al conectar en URLError: también es reintentable.
+        if isinstance(err.reason, (socket.timeout, TimeoutError)):
+            logger.error("Timeout conectando con PokeAPI: %s", url)
+            raise _Retryable(ExternalAPITimeout())
         logger.error("Fallo consultando PokeAPI (%s): %s", url, err)
+        raise ExternalAPIError()
+    except ValueError as err:
+        logger.error("Respuesta no válida de PokeAPI (%s): %s", url, err)
         raise ExternalAPIError()
 
 
 def get_json(url):
-    """GET a PokeAPI con caché; reintenta una vez ante 5xx o timeout. Los errores no se cachean."""
-    cache_key = f'pokeapi:{url}'
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return cached
-
+    """GET a PokeAPI; reintenta una vez ante 5xx o timeout."""
     try:
-        data = _request_json(url)
+        return _request_json(url)
     except _Retryable:
         time.sleep(RETRY_DELAY_SECONDS)
         try:
-            data = _request_json(url)
+            return _request_json(url)
         except _Retryable as retry:
             raise retry.error
 
-    cache.set(cache_key, data, settings.POKEAPI_CACHE_SECONDS)
-    return data
+
+def _cached(key, producer):
+    """Devuelve el valor cacheado o lo calcula. Los errores (excepciones) nunca se cachean."""
+    value = cache.get(key)
+    if value is None:
+        value = producer()
+        cache.set(key, value, settings.POKEAPI_CACHE_SECONDS)
+    return value
 
 
 def fetch_pokemon(query):
-    """JSON crudo de PokeAPI para un nombre o ID introducido por el usuario."""
+    """JSON crudo de PokeAPI para un nombre o ID introducido por el usuario (sin caché)."""
     return get_json(f'{POKEAPI_BASE_URL}/pokemon/{normalize_name(query)}')
 
 
@@ -136,18 +146,30 @@ def level_up_moves(raw):
 
 MAX_MOVES = 20
 MOVE_WORKERS = 8
+# Tiempo máximo para el detalle de los movimientos: con PokeAPI lenta se devuelven los
+# que hayan llegado, en vez de que gunicorn corte la petición y el usuario vea un 502.
+MOVES_TIME_BUDGET_SECONDS = 10
 
 
-def _move_detail(move):
-    """Detalle de un movimiento, o None si PokeAPI falla para ese movimiento."""
-    try:
-        details = get_json(move['url'])
-    except PokemonException as e:
-        logger.warning("No se pudo obtener detalle del movimiento %s: %s", move['name'], e)
-        return None
+def get_pokemon(query):
+    """Datos parseados del Pokémon (lo que muestra la Pokédex), cacheados en poco espacio."""
+    name = normalize_name(query)
+
+    def load():
+        raw = get_json(f'{POKEAPI_BASE_URL}/pokemon/{name}')
+        return {
+            **parse_summary(raw),
+            'stats': parse_stats(raw),
+            'abilities': parse_abilities(raw),
+            'level_up_moves': level_up_moves(raw)[:MAX_MOVES],
+        }
+
+    return _cached(f'pokemon:{name}', load)
+
+
+def _move_info(url):
+    details = get_json(url)
     return {
-        'name': move['name'],
-        'level': move['level'],
         'type': details['type']['name'],
         'power': details.get('power') or '--',
         'accuracy': details.get('accuracy') or '--',
@@ -155,19 +177,32 @@ def _move_detail(move):
     }
 
 
+def _move_detail(move):
+    """Detalle de un movimiento, o None si PokeAPI falla para ese movimiento."""
+    try:
+        info = _cached(f"move:{move['url']}", lambda: _move_info(move['url']))
+    except PokemonException as e:
+        logger.warning("No se pudo obtener detalle del movimiento %s: %s", move['name'], e)
+        return None
+    return {'name': move['name'], 'level': move['level'], **info}
+
+
 def fetch_move_details(moves, limit=MAX_MOVES):
-    """Pide en paralelo el detalle de los primeros `limit` movimientos, conservando su orden."""
-    with ThreadPoolExecutor(max_workers=MOVE_WORKERS) as executor:
-        results = executor.map(_move_detail, moves[:limit])
+    """Detalle de los primeros `limit` movimientos en paralelo, en orden y con tiempo máximo."""
+    executor = ThreadPoolExecutor(max_workers=MOVE_WORKERS)
+    futures = [executor.submit(_move_detail, move) for move in moves[:limit]]
+    done, pending = wait(futures, timeout=MOVES_TIME_BUDGET_SECONDS)
+    if pending:
+        logger.warning("%s movimientos superaron el tiempo máximo y se omiten", len(pending))
+    # No esperar a los hilos atrasados: terminan solos por su propio timeout.
+    executor.shutdown(wait=False, cancel_futures=True)
+    results = [future.result() for future in futures if future in done]
     return [move for move in results if move is not None]
 
 
 def get_full_pokemon(query):
     """Todo lo que muestra la Pokédex en una sola respuesta."""
-    raw = fetch_pokemon(query)
-    return {
-        **parse_summary(raw),
-        'stats': parse_stats(raw),
-        'abilities': parse_abilities(raw),
-        'moves': fetch_move_details(level_up_moves(raw)),
-    }
+    pokemon = get_pokemon(query)
+    data = {key: value for key, value in pokemon.items() if key != 'level_up_moves'}
+    data['moves'] = fetch_move_details(pokemon['level_up_moves'])
+    return data
