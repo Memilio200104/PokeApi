@@ -64,3 +64,40 @@ class MartinTests(PokeTestCase):
     def test_json_no_se_publica(self):
         self.assertTrue((settings.BASE_DIR / "pokeapp/data/custom_pokemon.json").exists())
         self.assertFalse((settings.BASE_DIR / "static/data/custom_pokemon.json").exists())
+
+
+class CustomLoadingTests(PokeTestCase):
+    """Carga del archivo de Pokémon personalizados: errores sin cachear y fichas inválidas descartadas."""
+
+    def setUp(self):
+        super().setUp()
+        services._load_custom_pokemon.cache_clear()
+
+    def tearDown(self):
+        services._load_custom_pokemon.cache_clear()
+        super().tearDown()
+
+    def search(self, query):
+        return self.client.post(reverse("pokemon_search"), {"pokemon": query})
+
+    @mock.patch(URLOPEN, side_effect=http_error(404))
+    def test_error_de_carga_no_se_cachea(self, urlopen):
+        with mock.patch.object(services, "CUSTOM_POKEMON_FILE", Path("no/existe.json")):
+            self.assertEqual(self.search("martin").status_code, 404)
+        # Con el archivo de nuevo disponible, Martin vuelve sin reiniciar el proceso.
+        self.assertEqual(self.search("martin").status_code, 200)
+
+    @mock.patch(URLOPEN, side_effect=http_error(404))
+    def test_ficha_invalida_se_descarta_al_cargar(self, urlopen):
+        import json
+        import tempfile
+        valid = json.loads(services.CUSTOM_POKEMON_FILE.read_text(encoding="utf-8"))[0]
+        broken = {"name": "Roto", "type": "x"}  # le faltan number, sprite, stats, moves...
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "custom.json"
+            path.write_text(json.dumps([valid, broken]), encoding="utf-8")
+            with mock.patch.object(services, "CUSTOM_POKEMON_FILE", path), \
+                    self.assertLogs("pokeapp.services", level="ERROR") as logs:
+                self.assertEqual(self.search("roto").status_code, 404)  # no 500: va a PokeAPI
+                self.assertEqual(self.search("martin").status_code, 200)  # la válida sigue
+        self.assertTrue(any("Roto" in line for line in logs.output))

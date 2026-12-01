@@ -174,12 +174,17 @@ def get_pokemon(query):
 
 def _move_info(url):
     details = get_json(url)
-    return {
-        'type': details['type']['name'],
-        'power': details.get('power') or '--',
-        'accuracy': details.get('accuracy') or '--',
-        'pp': details.get('pp') or '--',
-    }
+    try:
+        return {
+            'type': details['type']['name'],
+            'power': details.get('power') or '--',
+            'accuracy': details.get('accuracy') or '--',
+            'pp': details.get('pp') or '--',
+        }
+    except (KeyError, TypeError, AttributeError) as err:
+        # Respuesta de PokeAPI con forma inesperada: es un fallo externo, no un bug nuestro.
+        logger.warning("Detalle de movimiento con formato inesperado (%s): %r", url, err)
+        raise ExternalAPIError()
 
 
 def _move_detail(move):
@@ -188,10 +193,6 @@ def _move_detail(move):
         info = _cached(f"move:{move['url']}", lambda: _move_info(move['url']))
     except PokemonException as e:
         logger.warning("No se pudo obtener detalle del movimiento %s: %s", move['name'], e)
-        return None
-    except (KeyError, TypeError) as e:
-        # JSON con forma inesperada: se omite este movimiento, no toda la búsqueda.
-        logger.warning("Detalle del movimiento %s con formato inesperado: %r", move['name'], e)
         return None
     return {'name': move['name'], 'level': move['level'], **info}
 
@@ -219,20 +220,58 @@ def _simplify(text):
     return ''.join(char for char in decomposed if not unicodedata.combining(char))
 
 
+# Claves obligatorias de cada ficha y de sus listas (mismo formato que devuelve la búsqueda).
+CUSTOM_FIELDS = {'number': int, 'name': str, 'type': str, 'height': (int, float),
+                 'weight': (int, float), 'sprite': str, 'abilities': list, 'stats': list, 'moves': list}
+CUSTOM_LIST_FIELDS = {
+    'abilities': ('name', 'is_hidden'),
+    'stats': ('name', 'base_stat'),
+    'moves': ('name', 'level', 'type', 'power', 'accuracy', 'pp'),
+}
+
+
+def _is_valid_custom(entry):
+    if not isinstance(entry, dict):
+        return False
+    if any(not isinstance(entry.get(key), kind) for key, kind in CUSTOM_FIELDS.items()):
+        return False
+    return all(
+        isinstance(item, dict) and all(key in item for key in keys)
+        for field, keys in CUSTOM_LIST_FIELDS.items()
+        for item in entry[field]
+    ) and all(isinstance(move['level'], int) for move in entry['moves'])
+
+
 @lru_cache(maxsize=1)
 def _load_custom_pokemon():
-    """Lee el archivo una vez por proceso; si falta o está mal, la Pokédex sigue con PokeAPI."""
+    """Lee y valida el archivo una vez por proceso. Si no se puede leer lanza la excepción,
+    que lru_cache no guarda: el siguiente intento vuelve a leerlo."""
+    with open(CUSTOM_POKEMON_FILE, encoding='utf-8') as handle:
+        entries = json.load(handle)
+    if not isinstance(entries, list):
+        raise ValueError('se esperaba una lista de fichas')
+    valid = {}
+    for entry in entries:
+        if _is_valid_custom(entry):
+            valid[_simplify(entry['name'])] = entry
+        else:
+            name = entry.get('name', '?') if isinstance(entry, dict) else '?'
+            logger.error("Ficha personalizada '%s' inválida en %s: se ignora", name, CUSTOM_POKEMON_FILE)
+    return valid
+
+
+def _custom_pokemon():
+    """Fichas válidas por nombre; si el archivo falla, la Pokédex sigue solo con PokeAPI."""
     try:
-        with open(CUSTOM_POKEMON_FILE, encoding='utf-8') as handle:
-            return {_simplify(entry['name']): entry for entry in json.load(handle)}
-    except (OSError, ValueError, KeyError, TypeError) as err:
+        return _load_custom_pokemon()
+    except (OSError, ValueError) as err:
         logger.error("No se pudieron cargar los Pokémon personalizados (%s): %s", CUSTOM_POKEMON_FILE, err)
         return {}
 
 
 def find_custom_pokemon(query):
     """Ficha de un Pokémon personalizado buscado por su nombre exacto (nunca por número)."""
-    entry = _load_custom_pokemon().get(_simplify(query))
+    entry = _custom_pokemon().get(_simplify(query))
     if entry is None:
         return None
     pokemon = copy.deepcopy(entry)
