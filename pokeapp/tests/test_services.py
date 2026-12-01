@@ -132,6 +132,19 @@ class MoveDetailsTests(PokeTestCase):
         self.assertEqual([m["name"] for m in result], ["rapido"])
 
     @mock.patch(URLOPEN)
+    def test_movimiento_con_json_inesperado_se_omite(self, urlopen):
+        from .helpers import move_detail
+
+        def respond(request, timeout):
+            if request.full_url.endswith("/raro/"):
+                return fake_response({"sin_tipo": True})
+            return fake_response(move_detail())
+
+        urlopen.side_effect = respond
+        moves = services.level_up_moves({"moves": [level_up_entry("ok", 1), level_up_entry("raro", 2)]})
+        self.assertEqual([m["name"] for m in services.fetch_move_details(moves)], ["ok"])
+
+    @mock.patch(URLOPEN)
     def test_movimientos_limitados_a_20(self, urlopen):
         from .helpers import move_detail
         urlopen.side_effect = lambda request, timeout: fake_response(move_detail(power=None))

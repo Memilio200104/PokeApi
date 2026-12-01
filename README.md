@@ -92,7 +92,7 @@ Los tests usan `unittest.mock` y nunca llaman a la PokeAPI real. Cubren:
 docker compose up -d --build        # escucha solo en 127.0.0.1:8002
 ```
 
-- Las variables llegan desde `.env` por `env_file`. El `.env` **no** entra a la imagen (`.dockerignore`).
+- Las variables llegan desde `.env` por `env_file`. El `.env` **no** entra a la imagen (`.dockerignore`). El archivo es **obligatorio**: si falta, `docker compose up` se detiene con `env file .env not found`, que es preferible a arrancar sin `SECRET_KEY`.
 - La app corre con gunicorn (3 workers) y un usuario sin privilegios. Docker comprueba `/health/` cada 30 s.
 - Los estáticos los sirve WhiteNoise: nombres con hash, gzip y caché de un año.
 

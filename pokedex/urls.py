@@ -26,7 +26,9 @@ class FaviconRedirectView(RedirectView):
     manifest de collectstatic y no debe evaluarse al importar las URLs.
     """
 
-    permanent = True
+    # Temporal (302): el destino lleva hash y cambia en cada despliegue; un 301 quedaría
+    # guardado para siempre en el navegador apuntando a un archivo que ya no existe.
+    permanent = False
 
     def get_redirect_url(self, *args, **kwargs):
         return static('favicon.ico')

@@ -167,10 +167,17 @@ class HealthTests(PokeTestCase):
 class FaviconTests(PokeTestCase):
     def test_favicon_ico_redirige_al_estatico(self):
         response = self.client.get("/favicon.ico")
-        self.assertEqual(response.status_code, 301)
+        # Temporal: el destino lleva hash y cambia en cada despliegue.
+        self.assertEqual(response.status_code, 302)
         self.assertTrue(response["Location"].endswith("favicon.ico"))
 
     def test_home_enlaza_favicon(self):
         html = self.client.get(reverse("home")).content.decode()
         self.assertIn('rel="icon"', html)
         self.assertIn("apple-touch-icon", html)
+
+
+class PlaceholderTests(PokeTestCase):
+    def test_home_indica_placeholder_versionado(self):
+        html = self.client.get(reverse("home")).content.decode()
+        self.assertIn('data-placeholder="/static/img/pokemon-placeholder.svg"', html)

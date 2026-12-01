@@ -184,6 +184,10 @@ def _move_detail(move):
     except PokemonException as e:
         logger.warning("No se pudo obtener detalle del movimiento %s: %s", move['name'], e)
         return None
+    except (KeyError, TypeError) as e:
+        # JSON con forma inesperada: se omite este movimiento, no toda la búsqueda.
+        logger.warning("Detalle del movimiento %s con formato inesperado: %r", move['name'], e)
+        return None
     return {'name': move['name'], 'level': move['level'], **info}
 
 
