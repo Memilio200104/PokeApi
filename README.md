@@ -7,10 +7,12 @@ Pokédex con estética Game Boy Advance que consulta la [PokeAPI](https://pokeap
 | Archivo | Responsabilidad |
 |---|---|
 | `pokeapp/services.py` | Integración con PokeAPI: peticiones HTTP con timeout, un reintento ante fallos pasajeros y caché de 24 h; normalización de la entrada y parseo de los datos. Es el único lugar que conoce la URL de PokeAPI. |
+| `pokeapp/data/custom_pokemon.json` | Pokémon personalizados (easter eggs). Solo aparecen buscándolos por su nombre exacto (sin importar mayúsculas ni tildes); fuera de `static/` para que no se puedan descargar. |
 | `pokeapp/exceptions.py` | Errores controlados de la app. Cada uno conoce su mensaje y su código HTTP. |
 | `pokeapp/views.py` | Vistas delgadas. `BasePokemonView.dispatch` convierte cualquier error en `{"error": true, "message": "..."}`. |
 | `pokeapp/urls.py`, `pokedex/urls.py` | Rutas de la app, `/health/` y `/favicon.ico`. |
 | `static/js/api.js` | Peticiones al backend y errores diferenciados (400, 404, 429, 5xx, sin conexión y respuestas inesperadas). |
+| `static/js/nav.js` | Reglas de navegación con las flechas (el #0 personalizado lleva a Bulbasaur). |
 | `static/js/render.js` | HTML de resultados. Todo dato que viene del servidor se escapa. |
 | `static/js/main.js` | Estado y eventos de la interfaz. |
 
@@ -75,6 +77,14 @@ python manage.py runserver          # http://127.0.0.1:8000
 
 ```bash
 python manage.py test               # requiere DEBUG=True en el .env o en el entorno
+```
+
+Pruebas del front (Node, sin dependencias):
+
+```bash
+node tests/js/api.test.mjs
+node tests/js/nav.test.mjs
+node tests/js/render.test.mjs
 ```
 
 Los tests usan `unittest.mock` y nunca llaman a la PokeAPI real. Cubren:
