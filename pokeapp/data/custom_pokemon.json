@@ -1,0 +1,35 @@
+[
+  {
+    "number": 0,
+    "name": "Martin",
+    "type": "dev-fiestero",
+    "height": 90,
+    "weight": 90,
+    "sprite": "img/martin.webp",
+    "abilities": [
+      {"name": "desarrollo de software", "is_hidden": false},
+      {"name": "liderazgo nato", "is_hidden": false},
+      {"name": "decir tonterías", "is_hidden": false},
+      {"name": "drogarse a lo loco lol wtf jajaja", "is_hidden": false}
+    ],
+    "stats": [
+      {"name": "cafeína", "base_stat": 100},
+      {"name": "debugging", "base_stat": 95},
+      {"name": "liderazgo", "base_stat": 90},
+      {"name": "tonterías", "base_stat": 999},
+      {"name": "fiesta", "base_stat": 999},
+      {"name": "horas de sueño", "base_stat": 3}
+    ],
+    "moves": [
+      {"name": "punch", "level": 1, "type": "normal", "power": 40, "accuracy": 100, "pp": 35},
+      {"name": "kick", "level": 10, "type": "lucha", "power": 60, "accuracy": 95, "pp": 25},
+      {"name": "commit sin tests", "level": 15, "type": "siniestro", "power": 70, "accuracy": 60, "pp": 20},
+      {"name": "junta que pudo ser un correo", "level": 20, "type": "psíquico", "power": "--", "accuracy": 100, "pp": 10},
+      {"name": "deploy en viernes", "level": 30, "type": "fuego", "power": 120, "accuracy": 50, "pp": 5},
+      {"name": "tonteríazo", "level": 35, "type": "hada", "power": 90, "accuracy": 100, "pp": 15},
+      {"name": "viaje astral lol", "level": 40, "type": "psíquico", "power": 200, "accuracy": 30, "pp": 1},
+      {"name": "afterparty infinita", "level": 45, "type": "veneno", "power": 100, "accuracy": 85, "pp": 10},
+      {"name": "gun-blast", "level": 50, "type": "acero", "power": 150, "accuracy": 70, "pp": 5}
+    ]
+  }
+]

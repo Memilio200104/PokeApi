@@ -22,3 +22,23 @@ class CollectstaticTests(SimpleTestCase):
         staticfiles_storage._wrapped = empty
         self.assertRegex(source, r'from "\./api\.[0-9a-f]{12}\.js"')
         self.assertRegex(source, r'from "\./render\.[0-9a-f]{12}\.js"')
+
+
+class CustomSpritesTests(SimpleTestCase):
+    """Con el storage de producción, cada sprite de los Pokémon personalizados debe existir."""
+
+    def test_sprites_personalizados_estan_en_el_manifest(self):
+        import json
+        from pokeapp import services
+
+        sprites = [entry["sprite"] for entry in json.loads(services.CUSTOM_POKEMON_FILE.read_text(encoding="utf-8"))]
+        with tempfile.TemporaryDirectory() as static_root, \
+                override_settings(STATIC_ROOT=static_root, STORAGES=settings.STORAGES):
+            staticfiles_storage._wrapped = empty
+            call_command("collectstatic", interactive=False, verbosity=0)
+            try:
+                for sprite in sprites:
+                    with self.subTest(sprite=sprite):
+                        staticfiles_storage.stored_name(sprite)  # ValueError si falta en el manifest
+            finally:
+                staticfiles_storage._wrapped = empty

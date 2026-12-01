@@ -9,6 +9,7 @@ import {
     ValidationError,
     searchPokemon,
 } from "./api.js";
+import { canStep } from "./nav.js";
 import { renderError, renderLoading, renderPokemon } from "./render.js";
 
 const MUSIC_DELAY_MS = 4000;
@@ -57,8 +58,8 @@ function setLoading(loading) {
 }
 
 function updateArrows() {
-    DOM.prevBtn.disabled = STATE.isLoading || !STATE.currentId || STATE.currentId <= 1;
-    DOM.nextBtn.disabled = STATE.isLoading || !STATE.currentId;
+    DOM.prevBtn.disabled = !canStep(STATE.currentId, -1, STATE.isLoading);
+    DOM.nextBtn.disabled = !canStep(STATE.currentId, 1, STATE.isLoading);
 }
 
 async function showPokemon(query) {
@@ -86,9 +87,7 @@ function showPokedex() {
 }
 
 const step = (delta) => {
-    if (STATE.currentId && !STATE.isLoading && STATE.currentId + delta >= 1) {
-        showPokemon(STATE.currentId + delta);
-    }
+    if (canStep(STATE.currentId, delta, STATE.isLoading)) showPokemon(STATE.currentId + delta);
 };
 
 function initializeEvents() {

@@ -1,16 +1,21 @@
 """Integración con PokeAPI: peticiones HTTP (timeout, reintento, caché) y parseo de datos."""
 
+import copy
 import json
 import logging
 import re
 import socket
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
+from functools import lru_cache
+from pathlib import Path
 
 from django.conf import settings
 from django.core.cache import cache
+from django.templatetags.static import static
 
 from .exceptions import (
     ExternalAPIError,
@@ -204,8 +209,44 @@ def fetch_move_details(moves, limit=MAX_MOVES):
     return [move for move in results if move is not None]
 
 
+# Pokémon personalizados (easter eggs): fuera de static/ para que no se puedan descargar.
+CUSTOM_POKEMON_FILE = Path(__file__).resolve().parent / 'data' / 'custom_pokemon.json'
+
+
+def _simplify(text):
+    """Para comparar nombres sin importar mayúsculas, espacios externos ni tildes."""
+    decomposed = unicodedata.normalize('NFKD', str(text or '').strip().lower())
+    return ''.join(char for char in decomposed if not unicodedata.combining(char))
+
+
+@lru_cache(maxsize=1)
+def _load_custom_pokemon():
+    """Lee el archivo una vez por proceso; si falta o está mal, la Pokédex sigue con PokeAPI."""
+    try:
+        with open(CUSTOM_POKEMON_FILE, encoding='utf-8') as handle:
+            return {_simplify(entry['name']): entry for entry in json.load(handle)}
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        logger.error("No se pudieron cargar los Pokémon personalizados (%s): %s", CUSTOM_POKEMON_FILE, err)
+        return {}
+
+
+def find_custom_pokemon(query):
+    """Ficha de un Pokémon personalizado buscado por su nombre exacto (nunca por número)."""
+    entry = _load_custom_pokemon().get(_simplify(query))
+    if entry is None:
+        return None
+    pokemon = copy.deepcopy(entry)
+    pokemon['number'] = str(pokemon['number'])
+    pokemon['sprite'] = static(pokemon['sprite'])
+    pokemon['moves'] = sorted(pokemon['moves'], key=lambda move: move['level'])
+    return pokemon
+
+
 def get_full_pokemon(query):
     """Todo lo que muestra la Pokédex en una sola respuesta."""
+    custom = find_custom_pokemon(query)
+    if custom is not None:
+        return custom
     pokemon = get_pokemon(query)
     data = {key: value for key, value in pokemon.items() if key != 'level_up_moves'}
     data['moves'] = fetch_move_details(pokemon['level_up_moves'])
