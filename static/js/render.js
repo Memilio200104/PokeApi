@@ -63,7 +63,8 @@ function setupMovesToggle(container, moves) {
 
 export function renderPokemon(container, data) {
     // La plantilla indica la URL versionada del placeholder (data-placeholder).
-    const placeholder = container.dataset.placeholder;
+    const placeholder = container.dataset.placeholder || "";
+    const spriteSrc = data.sprite || placeholder;
     const name = escapeHtml(data.name);
     const abilities = listHtml(data.abilities, (a) =>
         `${humanize(a.name)} ${a.is_hidden ? "<strong>(Oculta)</strong>" : ""}`, "Sin habilidades");
@@ -73,7 +74,7 @@ export function renderPokemon(container, data) {
     container.innerHTML = `
         <div class="pokemon-info">
             <h2>${name} (#${escapeHtml(data.number)})</h2>
-            <img src="${escapeHtml(data.sprite || placeholder)}" alt="${name}" width="150" height="150">
+            ${spriteSrc ? `<img src="${escapeHtml(spriteSrc)}" alt="${name}" width="150" height="150">` : ""}
             <div class="basic-info">
                 <p><strong>Tipo:</strong> ${escapeHtml(String(data.type).toUpperCase())}</p>
                 <p><strong>Altura:</strong> ${escapeHtml(data.height / 10)} m</p>
@@ -87,7 +88,9 @@ export function renderPokemon(container, data) {
         </div>`;
 
     const sprite = container.querySelector("img");
-    sprite.addEventListener("error", () => { sprite.src = placeholder; }, { once: true });
+    if (sprite && placeholder) {
+        sprite.addEventListener("error", () => { sprite.src = placeholder; }, { once: true });
+    }
     setupMovesToggle(container.querySelector(".moves-container"), data.moves);
 }
 
